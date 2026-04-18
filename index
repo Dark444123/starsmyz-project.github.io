@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Магазин Звезд</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        /* Минималистичный черно-белый дизайн с поддержкой темной темы */
+        :root {
+            --bg-color: #ffffff;
+            --text-color: #000000;
+            --btn-bg: #000000;
+            --btn-text: #ffffff;
+            --border-color: #e0e0e0;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg-color: #121212;
+                --text-color: #ffffff;
+                --btn-bg: #ffffff;
+                --btn-text: #000000;
+                --border-color: #333333;
+            }
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            box-sizing: border-box;
+        }
+        .container {
+            width: 100%;
+            max-width: 320px;
+            text-align: center;
+        }
+        h1 { font-size: 22px; font-weight: 600; margin-bottom: 30px; letter-spacing: -0.5px; }
+        
+        input {
+            width: 100%;
+            padding: 16px;
+            font-size: 20px;
+            text-align: center;
+            border: 2px solid var(--border-color);
+            border-radius: 12px;
+            background: transparent;
+            color: var(--text-color);
+            box-sizing: border-box;
+            outline: none;
+            transition: border-color 0.3s ease;
+            margin-bottom: 20px;
+        }
+        input:focus { border-color: var(--text-color); }
+        input::placeholder { color: #888; font-size: 16px; }
+        
+        .price-box { margin-bottom: 30px; }
+        .price-display { font-size: 36px; font-weight: 700; margin-bottom: 5px; }
+        .discount-display { font-size: 14px; color: #888; min-height: 20px; }
+        
+        /* Кнопка будет использоваться только при открытии вне ТГ, 
+           внутри ТГ мы будем использовать нативную главную кнопку */
+        #fallbackBtn {
+            width: 100%;
+            padding: 16px;
+            font-size: 16px;
+            font-weight: 600;
+            border: none;
+            border-radius: 12px;
+            background-color: var(--btn-bg);
+            color: var(--btn-text);
+            cursor: pointer;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Покупка Stars ⭐️</h1>
+        
+        <input type="number" id="starsAmount" placeholder="Количество звезд" min="1" step="1">
+        
+        <div class="price-box">
+            <div class="price-display"><span id="finalPrice">0</span> ₽</div>
+            <div class="discount-display" id="discountInfo">1 Star = 1 ₽</div>
+        </div>
+
+        <button id="fallbackBtn">Купить</button>
+    </div>
+
+    <script>
+        // Инициализация Telegram Web App
+        const tg = window.Telegram.WebApp;
+        tg.expand(); // Разворачиваем на весь экран
+        
+        const mainButton = tg.MainButton;
+        mainButton.text = "ОПЛАТИТЬ";
+        mainButton.color = tg.themeParams.button_color || "#000000";
+        mainButton.textColor = tg.themeParams.button_text_color || "#ffffff";
+
+        const input = document.getElementById('starsAmount');
+        const priceDisplay = document.getElementById('finalPrice');
+        const discountDisplay = document.getElementById('discountInfo');
+        const fallbackBtn = document.getElementById('fallbackBtn');
+
+        // Логика расчета скидки
+        function calculate(stars) {
+            if (!stars || stars <= 0) return { price: 0, discountStr: "Введите количество" };
+            
+            let discountPercent = 0;
+            if (stars >= 5000) discountPercent = 30;
+            else if (stars >= 1000) discountPercent = 20;
+            else if (stars >= 300) discountPercent = 15;
+
+            const basePrice = stars; // 1 звезда = 1 рубль
+            const discountAmount = (basePrice * discountPercent) / 100;
+            const finalPrice = Math.round(basePrice - discountAmount);
+
+            let discountStr = "Без скидки";
+            if (discountPercent > 0) {
+                discountStr = `Скидка ${discountPercent}% (-${discountAmount} ₽)`;
+            }
+
+            return { price: finalPrice, discountStr: discountStr };
+        }
+
+        // Обработка ввода
+        input.addEventListener('input', (e) => {
+            let stars = parseInt(e.target.value);
+            
+            if (isNaN(stars) || stars <= 0) {
+                priceDisplay.innerText = "0";
+                discountDisplay.innerText = "1 Star = 1 ₽";
+                mainButton.hide();
+                fallbackBtn.style.display = "none";
+                return;
+            }
+
+            const result = calculate(stars);
+            priceDisplay.innerText = result.price.toLocaleString('ru-RU');
+            discountDisplay.innerText = result.discountStr;
+
+            // Если открыто в ТГ - показываем нативную кнопку, иначе веб-кнопку
+            if (tg.initDataUnsafe && Object.keys(tg.initDataUnsafe).length > 0) {
+                mainButton.text = `ОПЛАТИТЬ ${result.price} ₽`;
+                mainButton.show();
+            } else {
+                fallbackBtn.style.display = "block";
+                fallbackBtn.innerText = `Оплатить ${result.price} ₽`;
+            }
+        });
+
+        // Отправка данных боту при нажатии
+        function sendData() {
+            const stars = parseInt(input.value);
+            const result = calculate(stars);
+            const data = JSON.stringify({ stars: stars, price: result.price });
+            tg.sendData(data); // Отправляет данные и закрывает Web App
+        }
+
+        mainButton.onClick(sendData);
+        fallbackBtn.onclick = sendData;
+    </script>
+</body>
+</html>
